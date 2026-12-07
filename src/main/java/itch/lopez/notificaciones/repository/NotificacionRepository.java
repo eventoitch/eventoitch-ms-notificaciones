@@ -3,7 +3,6 @@ package itch.lopez.notificaciones.repository;
 import java.util.*;
 import org.springframework.data.jpa.repository.*;
 import org.springframework.data.repository.query.Param;
-import jakarta.persistence.LockModeType;
 import itch.lopez.notificaciones.entity.Notificacion;
 
 public interface NotificacionRepository extends JpaRepository<Notificacion, Long> {
@@ -11,8 +10,8 @@ public interface NotificacionRepository extends JpaRepository<Notificacion, Long
     Optional<Notificacion> findByIdAndEstatus(Long id, Integer estatus);
     boolean existsByTipo_IdAndEstatus(Long idTipo, Integer estatus);
     boolean existsByTipo_IdAndFechaEnvioIsNotNull(Long idTipo);
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select n from Notificacion n join fetch n.tipo where n.id=:id and n.estatus=1")
+    @Query(value = "SELECT * FROM notificaciones WHERE id = :id AND estatus = 1 FOR UPDATE",
+        nativeQuery = true)
     Optional<Notificacion> bloquear(@Param("id") Long id);
     @Query("""
         select n from Notificacion n join fetch n.tipo
