@@ -4,6 +4,9 @@ import java.util.*;
 import jakarta.validation.Valid;
 import lombok.AllArgsConstructor;
 import org.springframework.http.*;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
@@ -28,16 +31,20 @@ public class NotificacionController {
             @RequestParam(value="idTipo", required=false) Long tipo,
             @RequestParam(value="leido", required=false) Boolean leido,
             @RequestParam(value="enviada", required=false) Boolean enviada,
-            @RequestParam(value="estatus", defaultValue="1") Integer estatus) {
+            @RequestParam(value="estatus", defaultValue="1") Integer estatus,
+            @AuthenticationPrincipal Jwt jwt) {
+        exigirPropietarioOPersonal(usuario, jwt);
         return lista(notificacionService.buscarNotificaciones(usuario, tipo, leido, enviada, estatus));
     }
     @GetMapping("/usuario/{idUsuario}")
-    public ResponseEntity<?> porUsuario(@PathVariable("idUsuario") Long usuario) {
+    public ResponseEntity<?> porUsuario(@PathVariable("idUsuario") Long usuario, @AuthenticationPrincipal Jwt jwt) {
+        exigirPropietarioOPersonal(usuario, jwt);
         // La bandeja solo contiene notificaciones enviadas/publicadas.
         return lista(notificacionService.buscarNotificaciones(usuario, null, null, true, 1));
     }
     @GetMapping("/usuario/{idUsuario}/no-leidas")
-    public ResponseEntity<?> noLeidas(@PathVariable("idUsuario") Long usuario) {
+    public ResponseEntity<?> noLeidas(@PathVariable("idUsuario") Long usuario, @AuthenticationPrincipal Jwt jwt) {
+        exigirPropietarioOPersonal(usuario, jwt);
         return lista(notificacionService.buscarNotificaciones(usuario, null, false, true, 1));
     }
     @GetMapping("/estatus/{estatus}")
@@ -45,7 +52,11 @@ public class NotificacionController {
         return lista(notificacionService.buscarNotificaciones(null, null, null, null, estatus));
     }
     @GetMapping("/{id}")
-    public ResponseEntity<?> getNotificacionById(@PathVariable("id") Long id) { return ResponseEntity.ok(notificacionService.getNotificacionById(id)); }
+    public ResponseEntity<?> getNotificacionById(@PathVariable("id") Long id, @AuthenticationPrincipal Jwt jwt) {
+        NotificacionDto notificacion = notificacionService.getNotificacionById(id);
+        exigirPropietarioOPersonal(notificacion.getIdUsuario(), jwt);
+        return ResponseEntity.ok(notificacion);
+    }
     @PutMapping("/{id}")
     public ResponseEntity<?> updateNotificacion(@PathVariable("id") Long id, @Valid @RequestBody NotificacionRequestDto r) {
         return ResponseEntity.ok(notificacionService.updateNotificacion(id, r));
@@ -53,7 +64,9 @@ public class NotificacionController {
     @PostMapping("/{id}/enviar")
     public ResponseEntity<?> enviarNotificacion(@PathVariable("id") Long id) { return ResponseEntity.ok(notificacionService.enviarNotificacion(id)); }
     @PatchMapping("/{id}/leido")
-    public ResponseEntity<?> lectura(@PathVariable("id") Long id, @Valid @RequestBody LecturaRequestDto r) {
+    public ResponseEntity<?> lectura(@PathVariable("id") Long id, @Valid @RequestBody LecturaRequestDto r,
+            @AuthenticationPrincipal Jwt jwt) {
+        exigirPropietarioOPersonal(notificacionService.getNotificacionById(id).getIdUsuario(), jwt);
         return ResponseEntity.ok(notificacionService.cambiarLecturaNotificacion(id, r.getLeido()));
     }
     @PatchMapping("/{id}/reactivar")
@@ -61,6 +74,14 @@ public class NotificacionController {
     @DeleteMapping("/{id}")
     public ResponseEntity<?> deleteNotificacion(@PathVariable("id") Long id) {
         notificacionService.deleteNotificacion(id); return ResponseEntity.ok(Map.of("mensaje", "Notificación eliminada correctamente"));
+    }
+    /** Quien no es ORGANIZADOR ni ADMINISTRADOR solo accede a sus propias notificaciones (403). */
+    private void exigirPropietarioOPersonal(Long idUsuario, Jwt jwt) {
+        String rol = jwt.getClaimAsString("rol");
+        if ("ORGANIZADOR".equals(rol) || "ADMINISTRADOR".equals(rol)) return;
+        Number propio = jwt.getClaim("usuarioId");
+        if (propio == null || idUsuario == null || idUsuario != propio.longValue())
+            throw new AccessDeniedException("La notificación es de otro usuario");
     }
     private ResponseEntity<?> lista(List<NotificacionDto> lista) {
         return ResponseEntity.ok(lista.isEmpty() ? Map.of("mensaje", "No hay notificaciones con los filtros indicados") : lista);

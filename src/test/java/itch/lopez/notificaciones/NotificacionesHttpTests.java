@@ -30,9 +30,11 @@ class NotificacionesHttpTests {
     @Autowired SmtpLocal smtp;
     private final HttpClient cliente=HttpClient.newHttpClient();
     @BeforeEach void limpiar() { notificaciones.deleteAll(); tipos.deleteAll(); smtp.rechazar=false; smtp.mensajes.clear(); }
+    String autorizacion=Tokens.bearer("ADMINISTRADOR",1);
     HttpResponse<String> request(String metodo, String ruta, String body, int esperado) throws Exception {
         var builder=HttpRequest.newBuilder(URI.create("http://localhost:"
             +environment.getProperty("local.server.port")+ruta)).header("Content-Type","application/json");
+        if(autorizacion!=null) builder.header("Authorization",autorizacion);
         var respuesta=cliente.send(builder.method(metodo,body==null?HttpRequest.BodyPublishers.noBody()
             :HttpRequest.BodyPublishers.ofString(body)).build(),HttpResponse.BodyHandlers.ofString());
         assertEquals(esperado,respuesta.statusCode(),respuesta.body()); return respuesta;
@@ -116,6 +118,41 @@ class NotificacionesHttpTests {
         long t=tipo("SISTEMA",false);
         long n=id(request("POST","/api/notificaciones",datos(t,10,null),201));
         request("PATCH","/api/notificaciones/"+n+"/leido","{}",400);
+    }
+    @Test void sinTokenEs401YCadaQuienSoloAccedeALoSuyo() throws Exception {
+        long t=tipo("Permisos",false);
+        autorizacion=Tokens.bearer("ORGANIZADOR",2);
+        long n=id(request("POST","/api/notificaciones",datos(t,30,null),201));
+        request("POST","/api/notificaciones/"+n+"/enviar",null,200);
+        request("GET","/api/notificaciones/usuario/30",null,200);
+
+        autorizacion=null;
+        request("GET","/api/tipos-notificacion",null,401);
+        request("GET","/api/notificaciones/usuario/30",null,401);
+        request("POST","/api/notificaciones",datos(t,30,null),401);
+        request("POST","/api/notificaciones/"+n+"/enviar",null,401);
+        request("PATCH","/api/notificaciones/"+n+"/leido","{\"leido\":true}",401);
+
+        autorizacion=Tokens.bearer("ESTUDIANTE",31);
+        request("POST","/api/notificaciones",datos(t,31,null),403);
+        request("POST","/api/notificaciones/"+n+"/enviar",null,403);
+        request("PUT","/api/notificaciones/"+n,datos(t,31,null),403);
+        request("DELETE","/api/notificaciones/"+n,null,403);
+        request("PATCH","/api/notificaciones/"+n+"/reactivar",null,403);
+        request("POST","/api/tipos-notificacion","{}",403);
+        request("GET","/api/notificaciones",null,403);
+        request("GET","/api/notificaciones?idUsuario=30",null,403);
+        request("GET","/api/notificaciones/estatus/1",null,403);
+        request("GET","/api/notificaciones/usuario/30",null,403);
+        request("GET","/api/notificaciones/usuario/30/no-leidas",null,403);
+        request("GET","/api/notificaciones/"+n,null,403);
+        request("PATCH","/api/notificaciones/"+n+"/leido","{\"leido\":true}",403);
+
+        autorizacion=Tokens.bearer("ESTUDIANTE",30);
+        request("GET","/api/notificaciones?idUsuario=30",null,200);
+        request("GET","/api/notificaciones/usuario/30/no-leidas",null,200);
+        request("GET","/api/notificaciones/"+n,null,200);
+        request("PATCH","/api/notificaciones/"+n+"/leido","{\"leido\":true}",200);
     }
     @TestConfiguration(proxyBeanMethods=false)
     static class CorreoConfig {
